@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cut">
+<meta name="theme-color" content="#0b0b0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bajar">
+<title>Bajar</title>
+<script src="config.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root{--bg:#0b0b0f;--card:#16161d;--line:#26262f;--txt:#f2f2f5;--mut:#8b8b98;--acc:#ff5a1f;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif}
+  main{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 16px calc(env(safe-area-inset-bottom) + 32px)}
+  h1{font-size:28px;margin:8px 0 4px;letter-spacing:-.02em}
+  h1 span{color:var(--acc)}
+  p.sub{color:var(--mut);margin:0 0 20px;font-size:14px}
+  form{display:flex;flex-direction:column;gap:10px}
+  .row{display:flex;gap:8px}
+  input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);color:var(--txt);border-radius:14px;padding:15px 14px;font-size:16px;outline:none}
+  input:focus{border-color:var(--acc)}
+  button{border:0;border-radius:14px;padding:15px 16px;font-size:16px;font-weight:600;cursor:pointer}
+  .ghost{background:var(--card);color:var(--txt);border:1px solid var(--line)}
+  .primary{background:var(--acc);color:#fff}
+  button:disabled{opacity:.5}
+  #status{min-height:22px;margin:14px 2px;color:var(--mut);font-size:14px}
+  #status.err{color:#ff6b6b}
+  .meta{display:flex;justify-content:space-between;align-items:center;margin:4px 0 12px;gap:8px}
+  .meta b{font-size:15px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grid.one{grid-template-columns:1fr}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+  .item .media{aspect-ratio:4/5;background:#000;position:relative}
+  .item img,.item video{width:100%;height:100%;object-fit:cover;display:block}
+  .badge{position:absolute;top:8px;left:8px;background:#000a;padding:3px 8px;border-radius:99px;font-size:12px}
+  .item button{margin:8px;padding:11px;font-size:15px}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:s .7s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes s{to{transform:rotate(360deg)}}
+  footer{margin-top:28px;color:var(--mut);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <h1>Bajar<span>.</span></h1>
+  <p class="sub">Reels, posts y carruseles de Instagram y videos de Facebook. Sin anuncios.</p>
+
+  <form id="f">
+    <div class="row">
+      <input id="url" type="url" inputmode="url" placeholder="Pega el link aquí" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="button" class="ghost" id="paste">Pegar</button>
+    </div>
+    <button class="primary" id="go">Obtener</button>
+  </form>
+
+  <div id="status"></div>
+  <section id="out"></section>
+  <footer>Solo contenido público. Respeta los derechos de los creadores. · <a href="#" id="cfg" style="color:inherit">Servidor</a></footer>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+// URL del Worker de Cloudflare: se pone una vez y se queda guardada en el celular.
+let API = "";
+try { API = (localStorage.getItem("bajar_api") || window.BAJAR_API || "").replace(/\/$/, ""); } catch { API = window.BAJAR_API || ""; }
+function askApi() {
+  const v = prompt("Pega la URL de tu Worker (ej. https://bajar.tuusuario.workers.dev)", API);
+  if (v) { API = v.trim().replace(/\/$/, ""); try { localStorage.setItem("bajar_api", API); } catch {} }
+}
+const status = (msg, err) => { $("#status").textContent = msg || ""; $("#status").className = err ? "err" : ""; };
+const proxy = (u, name, inline) => `${API}/api/dl?u=${encodeURIComponent(u)}&name=${encodeURIComponent(name)}${inline ? "&inline=1" : ""}`;
+
+$("#paste").onclick = async () => {
+  try { $("#url").value = (await navigator.clipboard.readText()).trim(); fetchInfo(); }
+  catch { $("#url").focus(); status("Tu navegador no deja leer el portapapeles; pega manualmente."); }
+};
+$("#f").onsubmit = (e) => { e.preventDefault(); fetchInfo(); };
+
+// Compartido desde otra app (Android share target) o ?url= en la dirección
+const qs = new URLSearchParams(location.search);
+const shared = qs.get("url") || qs.get("text") || "";
+if (shared) { $("#url").value = shared; history.replaceState(null, "", location.pathname); fetchInfo(); }
+
+let current = null;
+
+async function fetchInfo() {
+  if (!API) askApi();
+  if (!API) return status("Falta configurar la URL del Worker.", true);
+  const url = $("#url").value.trim();
+  if (!url) return status("Pega un link primero.", true);
+  $("#go").disabled = true; $("#out").innerHTML = "";
+  $("#go").innerHTML = '<span class="spin"></span>Buscando…'; status("");
+  try {
+    const r = await fetch(`${API}/api/info?url=${encodeURIComponent(url)}`);
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || "Error");
+    current = d; render(d);
+  } catch (e) { status(e.message, true); }
+  finally { $("#go").disabled = false; $("#go").textContent = "Obtener"; }
+}
+
+const fname = (d, i, it) => `${d.source}_${d.author || d.id}_${i + 1}.${it.type === "video" ? "mp4" : "jpg"}`;
+
+function render(d) {
+  const n = d.items.length;
+  status(`${n} ${n === 1 ? "archivo" : "archivos"}${d.author ? " · @" + d.author : ""}`);
+  const out = $("#out");
+  out.innerHTML = `
+    ${n > 1 ? `<div class="meta"><b>Carrusel</b><button class="primary" id="all">Guardar todo en Fotos</button></div>` : ""}
+    <div class="grid ${n === 1 ? "one" : ""}"></div>`;
+  const grid = out.querySelector(".grid");
+  d.items.forEach((it, i) => {
+    const el = document.createElement("div");
+    el.className = "item";
+    const thumb = it.thumb || (it.type === "image" ? it.url : "");
+    el.innerHTML = `
+      <div class="media">
+        ${it.type === "video"
+          ? `<video src="${proxy(it.url, "v.mp4", 1)}" poster="${thumb ? proxy(thumb, "t.jpg", 1) : ""}" playsinline controls preload="none"></video>`
+          : `<img src="${proxy(thumb, "t.jpg", 1)}" alt="" loading="lazy">`}
+        <span class="badge">${it.type === "video" ? "Video" : "Foto"}${n > 1 ? " " + (i + 1) : ""}</span>
+      </div>
+      <button class="ghost">Guardar en Fotos</button>`;
+    el.querySelector("button").onclick = (e) => save([i], e.currentTarget);
+    grid.appendChild(el);
+  });
+  const all = $("#all");
+  if (all) all.onclick = (e) => save(d.items.map((_, i) => i), e.currentTarget);
+  for (const k in ready) delete ready[k];
+  d.items.forEach((_, i) => prefetch(i).catch(() => {}));
+}
+
+// Los archivos se bajan en segundo plano apenas aparecen los resultados.
+// Así, al tocar "Guardar en Fotos", la hoja de compartir abre al instante:
+// iOS cancela navigator.share() si hay una espera de red antes.
+const ready = {};
+function prefetch(i) {
+  if (ready[i]) return ready[i];
+  const it = current.items[i];
+  const name = fname(current, i, it);
+  const type = it.type === "video" ? "video/mp4" : "image/jpeg"; // tipo forzado: si no, iOS lo manda a Archivos
+  ready[i] = fetch(proxy(it.url, name))
+    .then((r) => { if (!r.ok) throw new Error("No se pudo descargar (" + r.status + ")"); return r.blob(); })
+    .then((b) => new File([b], name, { type }));
+  ready[i].catch(() => delete ready[i]);
+  return ready[i];
+}
+
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+async function save(idxs, btn) {
+  const label = btn.textContent;
+  // ¿Ya están todos listos? Entonces compartir sin esperar nada.
+  const settled = await Promise.allSettled(idxs.map(prefetch).map((p) => Promise.race([p, Promise.resolve(null)])));
+  const files = settled.map((s) => (s.status === "fulfilled" ? s.value : null));
+  if (files.every(Boolean)) return share(files);
+
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Preparando…';
+  try {
+    await Promise.all(idxs.map(prefetch));
+    btn.textContent = "Listo · toca para guardar";
+    btn.classList.add("primary"); btn.classList.remove("ghost");
+  } catch (e) { status(e.message, true); btn.textContent = label; }
+  finally { btn.disabled = false; }
+}
+
+async function share(files) {
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); }
+    catch (e) { if (e.name !== "AbortError") status("Toca otra vez Guardar.", true); }
+    return;
+  }
+  if (isIOS) return status("Actualiza iOS para guardar en Fotos desde la web.", true);
+  for (const f of files) { // Android/PC sin hoja de compartir: descarga normal
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(f); a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+}
+
+$("#cfg").onclick = (e) => { e.preventDefault(); askApi(); };
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
