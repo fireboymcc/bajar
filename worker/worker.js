@@ -15,7 +15,7 @@ export default {
 // Extrae los medios (video/imagen/carrusel) de un link de Instagram o Facebook.
 const IG_APP_ID = "936619743392459";
 // doc_id de Instagram: si deja de funcionar, agrega la variable IG_DOC_ID en Settings del Worker.
-let DOC_ID = "8845758582119845";
+let DOC_ID = "";
 const UA_MOBILE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 const UA_DESKTOP =
@@ -56,6 +56,7 @@ async function instagram(link) {
 
   const media = (await igGraphql(sc)) || (await igEmbed(sc));
   if (!media) throw new Error("Instagram no devolvió el contenido (¿cuenta privada o post borrado?). [" + lastDebug.join(",") + "]");
+  media.via = lastDebug.join(",") || "embed";
   return media;
 }
 
