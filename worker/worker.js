@@ -49,54 +49,94 @@ async function handleInfo(req) {
 };
 
 async function instagram(link) {
+  lastDebug = [];
   const m = link.match(/\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
   if (!m) throw new Error("No encontré el ID del post en el link.");
   const sc = m[1];
 
   const media = (await igGraphql(sc)) || (await igEmbed(sc));
-  if (!media) throw new Error("Instagram no devolvió el contenido (¿cuenta privada o post borrado?).");
+  if (!media) throw new Error("Instagram no devolvió el contenido (¿cuenta privada o post borrado?). [" + lastDebug.join(",") + "]");
   return media;
 }
 
-async function igGraphql(sc) {
-  const lsd = "AVqbxe3J_YA";
-  const body = new URLSearchParams({
-    variables: JSON.stringify({ shortcode: sc, fetch_tagged_user_count: null, hoisted_comment_id: null, hoisted_reply_id: null }),
-    doc_id: DOC_ID,
-    lsd,
-  });
-  const r = await fetch("https://www.instagram.com/graphql/query", {
-    method: "POST",
-    headers: {
-      "user-agent": UA_DESKTOP,
-      "content-type": "application/x-www-form-urlencoded",
-      "x-ig-app-id": IG_APP_ID,
-      "x-fb-lsd": lsd,
-      "x-asbd-id": "129477",
-      "sec-fetch-site": "same-origin",
-      referer: `https://www.instagram.com/p/${sc}/`,
-    },
-    body,
-  });
-  if (!r.ok) return null;
-  const d = await r.json().catch(() => null);
-  const p = d?.data?.xdt_shortcode_media;
-  if (!p) return null;
+// Token CSRF que Instagram pide desde 2026 (se obtiene de la página principal).
+async function igCsrf() {
+  try {
+    const r = await fetch("https://www.instagram.com/", { headers: { "user-agent": UA_DESKTOP } });
+    const c = (r.headers.get("set-cookie") || "").match(/csrftoken=([^;]+)/);
+    return c ? c[1] : "";
+  } catch { return ""; }
+}
 
+// IDs de consulta conocidos; se prueban en orden. IG_DOC_ID (variable del Worker) va primero.
+const DOC_IDS = ["9510064595728286", "27128499623469141", "8845758582119845"];
+let lastDebug = [];
+
+async function igGraphql(sc) {
+  const csrf = await igCsrf();
+  const ids = [...new Set([DOC_ID, ...DOC_IDS].filter(Boolean))];
+  for (const id of ids) {
+    const body = new URLSearchParams({
+      variables: JSON.stringify({ shortcode: sc, fetch_tagged_user_count: null, hoisted_comment_id: null, hoisted_reply_id: null }),
+      doc_id: id,
+    });
+    try {
+      const r = await fetch("https://www.instagram.com/graphql/query", {
+        method: "POST",
+        headers: {
+          "user-agent": UA_DESKTOP,
+          "content-type": "application/x-www-form-urlencoded",
+          "x-ig-app-id": IG_APP_ID,
+          "x-csrftoken": csrf,
+          "x-requested-with": "XMLHttpRequest",
+          cookie: csrf ? `csrftoken=${csrf}` : "",
+          origin: "https://www.instagram.com",
+          referer: `https://www.instagram.com/p/${sc}/`,
+        },
+        body,
+      });
+      lastDebug.push(`${id}:${r.status}`);
+      if (!r.ok) continue;
+      const d = await r.json().catch(() => null);
+      const out = parseLegacy(d?.data?.xdt_shortcode_media, sc) || parseV1(d?.data?.xdt_api__v1__media__shortcode__web_info?.items?.[0], sc);
+      if (out && out.items.length) return out;
+    } catch (e) { lastDebug.push(`${id}:err`); }
+  }
+  return null;
+}
+
+// Formato GraphQL clásico (xdt_shortcode_media)
+function parseLegacy(p, sc) {
+  if (!p) return null;
   const pick = (n) =>
     n.is_video
       ? { type: "video", url: n.video_url, thumb: n.display_url }
       : { type: "image", url: n.display_resources?.at(-1)?.src || n.display_url, thumb: n.display_url };
-
   const items = p.edge_sidecar_to_children?.edges?.length
     ? p.edge_sidecar_to_children.edges.map((e) => pick(e.node))
     : [pick(p)];
-
   return {
-    source: "instagram",
-    id: sc,
+    source: "instagram", id: sc,
     author: p.owner?.username || "",
     caption: p.edge_media_to_caption?.edges?.[0]?.node?.text || "",
+    items: items.filter((i) => i.url),
+  };
+}
+
+// Formato v1 (PolarisPostRootQuery)
+function parseV1(m, sc) {
+  if (!m) return null;
+  const pick = (n) => {
+    const img = n.image_versions2?.candidates?.[0]?.url || "";
+    return n.video_versions?.length
+      ? { type: "video", url: n.video_versions[0].url, thumb: img }
+      : { type: "image", url: img, thumb: img };
+  };
+  const items = m.carousel_media?.length ? m.carousel_media.map(pick) : [pick(m)];
+  return {
+    source: "instagram", id: sc,
+    author: m.user?.username || m.owner?.username || "",
+    caption: m.caption?.text || "",
     items: items.filter((i) => i.url),
   };
 }
@@ -106,11 +146,12 @@ async function igEmbed(sc) {
   const r = await fetch(`https://www.instagram.com/p/${sc}/embed/captioned/`, { headers: { "user-agent": UA_MOBILE } });
   if (!r.ok) return null;
   const html = await r.text();
-  const unesc = (s) => JSON.parse(`"${s.replace(/\\\\/g, "\\")}"`);
-  const v = html.match(/\\?"video_url\\?":\\?"([^"\\]+(?:\\.[^"\\]*)*)/);
+  const clean = (u) => u.replace(/\\+\//g, "/").replace(/\\+u0026/g, "&").replace(/\\+/g, "");
+  const vm = html.match(/video_url\\*":\\*"(https:[^"]+?)\\*"/);
+  const v = vm ? [null, clean(vm[1])] : null;
   const img = html.match(/class="EmbeddedMediaImage"[^>]*src="([^"]+)"/);
   const items = [];
-  if (v) items.push({ type: "video", url: unesc(v[1]), thumb: img ? decode(img[1]) : "" });
+  if (v) items.push({ type: "video", url: v[1], thumb: img ? decode(img[1]) : "" });
   else if (img) items.push({ type: "image", url: decode(img[1]), thumb: decode(img[1]) });
   if (!items.length) return null;
   return { source: "instagram", id: sc, author: "", caption: "", items };
