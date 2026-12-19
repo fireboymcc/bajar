@@ -5,13 +5,9 @@ Descarga reels, posts y carruseles de Instagram (y videos de Facebook) directo a
 - **App:** GitHub Pages (esta carpeta).
 - **Extractor:** Cloudflare Worker (`worker/worker.js`), gratis hasta 100,000 usos al día.
 
-## Activar el Worker (una sola vez, ~3 min)
-1. Entra a https://dash.cloudflare.com y crea una cuenta gratis si no tienes.
-2. Ve a **Workers & Pages → Create → Create Worker**, nómbralo `bajar` y toca **Deploy**.
-3. Toca **Edit code**, borra todo, pega el contenido de `worker/worker.js` y toca **Deploy**.
-4. Copia la URL (`https://bajar.TU-USUARIO.workers.dev`).
-5. Abre la app en el iPhone, pega un link y, cuando te pida el servidor, pega esa URL. Se queda guardada.
-   Si prefieres, ponla en `config.js` y ya no te la pide.
+## Servidor
+Worker activo en `https://bajar.fireboymcc.workers.dev` (ya configurado en `config.js`).
+Para actualizarlo: Cloudflare → Workers & Pages → bajar → Edit code → pega `worker/worker.js` → Deploy.
 
 ## Instalar en iPhone
 En Safari abre la URL de Pages → Compartir → **Agregar a inicio**.
@@ -20,4 +16,4 @@ En Safari abre la URL de Pages → Compartir → **Agregar a inicio**.
 Pegar → **Guardar en Fotos** → en la hoja de compartir, **Guardar video** (o **Guardar N elementos**).
 
 ## Si deja de funcionar
-Instagram cambia su API interna cada tanto. En Cloudflare: Worker → Settings → Variables → agrega `IG_DOC_ID` con el doc_id vigente de `xdt_shortcode_media` (yt-dlp e instaloader lo publican cuando cambia).
+El Worker lee la página embebida pública del post (trae carruseles completos sin sesión). Si Instagram la cambia, la respuesta de error incluye entre corchetes qué intentó (`embed:200:...`) para saber dónde falló.
