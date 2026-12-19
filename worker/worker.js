@@ -8,7 +8,6 @@ export default {
     const p = new URL(req.url).pathname;
     if (p.endsWith("/api/info")) return handleInfo(req);
     if (p.endsWith("/api/dl")) return handleDl(req);
-    if (p.endsWith("/api/fbdebug")) return fbDiag(req);
     return new Response("Bajar API OK", { headers: CORS });
   },
 };
@@ -178,8 +177,7 @@ async function igEmbedWith(sc, ua) {
   return { source: "instagram", id: sc, author: "", caption: "", items };
 }
 
-// Facebook: prueba varias identidades y la página pública para insertar videos.
-const UA_FBBOT = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+// Facebook: página pública del video y página pública para insertar videos.
 let fbDebug = [];
 
 function fbGrab(html) {
@@ -232,8 +230,8 @@ async function facebook(link) {
   let id = fbVideoId(link);
   let thumb = "";
 
-  // 1) La página directa, con varias identidades
-  for (const [ua, tag] of [[UA_FBBOT, "bot"], [UA_MOBILE, "mob"], [UA_DESKTOP, "desk"]]) {
+  // 1) La página pública del video
+  for (const [ua, tag] of [[UA_MOBILE, "mob"], [UA_DESKTOP, "desk"]]) {
     const { html, final } = await fbFetch(link, ua, tag);
     id = id || fbVideoId(final) || fbVideoId(html);
     const og = html.match(/<meta property="og:image" content="([^"]+)"/);
@@ -253,36 +251,6 @@ async function facebook(link) {
   }
 
   throw new Error("Facebook no expuso el video (puede requerir sesión o ser privado). [" + (id ? "id:" + id + "," : "") + fbDebug.join(",") + "]");
-}
-
-// Diagnóstico: qué responde Facebook a cada identidad
-async function fbDiag(req) {
-  const url = new URL(req.url).searchParams.get("url");
-  const uas = {
-    fbbot: UA_FBBOT,
-    whatsapp: "WhatsApp/2.24.6.77 i",
-    twitter: "Twitterbot/1.0",
-    telegram: "TelegramBot (like TwitterBot)",
-    slack: "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
-    google: "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-    iphone: UA_MOBILE,
-  };
-  const out = {};
-  for (const [k, ua] of Object.entries(uas)) {
-    try {
-      const h = await fetch(url, { redirect: "manual", headers: { "user-agent": ua } });
-      const loc = h.headers.get("location") || "";
-      const r = await fetch(url, { redirect: "follow", headers: { "user-agent": ua, "accept-language": "es-MX,es;q=0.9" } });
-      const html = await r.text();
-      const og = (n) => (html.match(new RegExp(`<meta property="og:${n}" content="([^"]+)"`)) || [])[1] || "";
-      out[k] = {
-        s: h.status, loc: fbDecode(loc).slice(0, 160), final: fbDecode(r.url).slice(0, 160), len: html.length,
-        ogUrl: decode(og("url")).slice(0, 160), ogVideo: !!og("video") || !!og("video:url"), grab: !!fbGrab(html),
-        ids: [...new Set(html.match(/\b\d{15,17}\b/g) || [])].slice(0, 6),
-      };
-    } catch (e) { out[k] = { err: e.message }; }
-  }
-  return json(out);
 }
 
 function fbOut(url, thumb, id) {
