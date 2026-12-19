@@ -54,9 +54,8 @@ async function instagram(link) {
   if (!m) throw new Error("No encontré el ID del post en el link.");
   const sc = m[1];
 
-  const media = (await igGraphql(sc)) || (await igEmbed(sc));
+  const media = (await igEmbed(sc)) || (await igGraphql(sc));
   if (!media) throw new Error("Instagram no devolvió el contenido (¿cuenta privada o post borrado?). [" + lastDebug.join(",") + "]");
-  media.via = lastDebug.join(",") || "embed";
   return media;
 }
 
@@ -142,17 +141,29 @@ function parseV1(m, sc) {
   };
 }
 
-// Respaldo: página embebida (sirve para posts de una sola imagen/video)
+// Método principal: página embebida pública (trae carruseles completos, sin sesión).
 async function igEmbed(sc) {
-  const r = await fetch(`https://www.instagram.com/p/${sc}/embed/captioned/`, { headers: { "user-agent": UA_MOBILE } });
+  const r = await fetch(`https://www.instagram.com/p/${sc}/embed/captioned/`, { headers: { "user-agent": UA_DESKTOP } });
+  lastDebug.push(`embed:${r.status}`);
   if (!r.ok) return null;
   const html = await r.text();
+
+  // 1) JSON completo del post (contextJSON → gql_data.shortcode_media)
+  const ctx = html.match(/"contextJSON":"((?:\\.|[^"\\])*)"/);
+  if (ctx) {
+    try {
+      const o = JSON.parse(JSON.parse(`"${ctx[1]}"`));
+      const out = parseLegacy(o?.gql_data?.shortcode_media, sc);
+      if (out && out.items.length) return out;
+    } catch {}
+  }
+
+  // 2) Respaldo mínimo: un solo video o imagen
   const clean = (u) => u.replace(/\\+\//g, "/").replace(/\\+u0026/g, "&").replace(/\\+/g, "");
   const vm = html.match(/video_url\\*":\\*"(https:[^"]+?)\\*"/);
-  const v = vm ? [null, clean(vm[1])] : null;
   const img = html.match(/class="EmbeddedMediaImage"[^>]*src="([^"]+)"/);
   const items = [];
-  if (v) items.push({ type: "video", url: v[1], thumb: img ? decode(img[1]) : "" });
+  if (vm) items.push({ type: "video", url: clean(vm[1]), thumb: img ? decode(img[1]) : "" });
   else if (img) items.push({ type: "image", url: decode(img[1]), thumb: decode(img[1]) });
   if (!items.length) return null;
   return { source: "instagram", id: sc, author: "", caption: "", items };
