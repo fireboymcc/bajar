@@ -1,2 +1,2 @@
-// Pega aquí la URL de tu Cloudflare Worker para no tener que configurarla en el celular.
-window.BAJAR_API = "";
+// URL del Cloudflare Worker que extrae los medios.
+window.BAJAR_API = "https://bajar.fireboymcc.workers.dev";

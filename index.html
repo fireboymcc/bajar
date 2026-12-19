@@ -66,7 +66,7 @@
 const $ = (s) => document.querySelector(s);
 // URL del Worker de Cloudflare: se pone una vez y se queda guardada en el celular.
 let API = "";
-try { API = (localStorage.getItem("bajar_api") || window.BAJAR_API || "").replace(/\/$/, ""); } catch { API = window.BAJAR_API || ""; }
+try { API = (window.BAJAR_API || localStorage.getItem("bajar_api") || "").replace(/\/$/, ""); } catch { API = window.BAJAR_API || ""; }
 function askApi() {
   const v = prompt("Pega la URL de tu Worker (ej. https://bajar.tuusuario.workers.dev)", API);
   if (v) { API = v.trim().replace(/\/$/, ""); try { localStorage.setItem("bajar_api", API); } catch {} }
