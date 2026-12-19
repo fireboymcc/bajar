@@ -1,4 +1,4 @@
-const C = "bajar-v6";
+const C = "bajar-v7";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "config.js"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {

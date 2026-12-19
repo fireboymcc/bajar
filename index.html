@@ -108,6 +108,7 @@ function normalize(u) {
 const qs = new URLSearchParams(location.search);
 const shared = qs.get("url") || qs.get("text") || "";
 if (shared) { $("#url").value = normalize(shared); syncClear(); history.replaceState(null, "", location.pathname); fetchInfo(); }
+else if (qs.has("url")) { history.replaceState(null, "", location.pathname); status("El atajo abrió la app pero no mandó ningún link. Revisa el atajo «Bajar».", true); }
 
 let current = null;
 
