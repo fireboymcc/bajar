@@ -124,7 +124,7 @@ async function fetchInfo() {
     const d = await r.json();
     if (!r.ok || d.error) {
       if (/facebook\.com\/share\/|fb\.watch/i.test(url))
-        throw new Error("Facebook no deja abrir links de \"compartir\" sin sesión. Usa el Atajo "Bajar" desde Compartir, o abre el link en Safari y copia la dirección que queda (termina en /reel/número).");
+        throw new Error("Facebook no deja abrir links de \"compartir\" sin sesión. Usa el Atajo «Bajar» desde Compartir, o abre el link en Safari y copia la dirección que queda (termina en /reel/número).");
       throw new Error((d.error || "Error").replace(/\s*\[.*\]$/, ""));
     }
     current = d; render(d);
