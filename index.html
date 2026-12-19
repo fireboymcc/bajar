@@ -97,7 +97,11 @@ async function fetchInfo() {
   try {
     const r = await fetch(`${API}/api/info?url=${encodeURIComponent(url)}`);
     const d = await r.json();
-    if (!r.ok || d.error) throw new Error(d.error || "Error");
+    if (!r.ok || d.error) {
+      if (/facebook\.com\/share\/|fb\.watch/i.test(url))
+        throw new Error("Facebook no deja abrir links de \"compartir\" sin sesión. Abre el link en Safari, espera a que cargue y copia la dirección que queda (termina en /reel/número). Esa sí funciona.");
+      throw new Error((d.error || "Error").replace(/\s*\[.*\]$/, ""));
+    }
     current = d; render(d);
   } catch (e) { status(e.message, true); }
   finally { $("#go").disabled = false; $("#go").textContent = "Obtener"; }
