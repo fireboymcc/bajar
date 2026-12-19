@@ -35,7 +35,7 @@ async function handleInfo(req) {
 
   try {
     // Links cortos / de compartir: seguir la redirección
-    if (/instagram\.com\/share\/|fb\.watch|facebook\.com\/share\/|l\.facebook\.com/i.test(link)) {
+    if (/instagram\.com\/share\//i.test(link)) {
       const r = await fetch(link, { redirect: "follow", headers: { "user-agent": UA_DESKTOP } });
       link = r.url;
     }
@@ -177,29 +177,79 @@ async function igEmbedWith(sc, ua) {
   return { source: "instagram", id: sc, author: "", caption: "", items };
 }
 
-async function facebook(link) {
-  const r = await fetch(link, {
-    headers: { "user-agent": UA_DESKTOP, "accept-language": "es-MX,es;q=0.9,en;q=0.8", accept: "text/html" },
-  });
-  const html = await r.text();
-  const grab = (re) => {
-    const m = html.match(re);
-    if (!m) return null;
-    try { return JSON.parse(`"${m[1]}"`); } catch { return m[1]; }
-  };
-  const video =
-    grab(/"browser_native_hd_url":"([^"]+)"/) ||
-    grab(/"playable_url_quality_hd":"([^"]+)"/) ||
-    grab(/"browser_native_sd_url":"([^"]+)"/) ||
-    grab(/"playable_url":"([^"]+)"/) ||
-    grab(/hd_src:"([^"]+)"/) ||
-    grab(/sd_src:"([^"]+)"/);
-  const ogImg = html.match(/<meta property="og:image" content="([^"]+)"/);
-  const thumb = ogImg ? decode(ogImg[1]) : "";
+// Facebook: prueba varias identidades y la página pública para insertar videos.
+const UA_FBBOT = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+let fbDebug = [];
 
-  const items = video ? [{ type: "video", url: video, thumb }] : thumb ? [{ type: "image", url: thumb, thumb }] : [];
-  if (!items.length) throw new Error("Facebook no expuso el video (puede requerir sesión o ser privado).");
-  return { source: "facebook", id: String(Date.now()), author: "", caption: "", items };
+function fbGrab(html) {
+  const pats = [
+    /"browser_native_hd_url":"([^"]+)"/, /"playable_url_quality_hd":"([^"]+)"/, /"hd_src":"([^"]+)"/, /hd_src:"([^"]+)"/,
+    /"browser_native_sd_url":"([^"]+)"/, /"playable_url":"([^"]+)"/, /"sd_src":"([^"]+)"/, /sd_src:"([^"]+)"/,
+    /<meta property="og:video(?::secure_url|:url)?" content="([^"]+)"/,
+  ];
+  for (const re of pats) {
+    const m = html.match(re);
+    if (m && m[1] && m[1] !== "null") {
+      let u = m[1];
+      try { u = JSON.parse(`"${u}"`); } catch {}
+      u = decode(u);
+      if (/^https:\/\//.test(u)) return u;
+    }
+  }
+  return null;
+}
+
+function fbVideoId(str) {
+  const m =
+    str.match(/\/(?:reel|videos|watch\/?\?v=|video\.php\?v=)\/?(\d{6,})/) ||
+    str.match(/[?&]v=(\d{6,})/) ||
+    str.match(/"video_id":"(\d{6,})"/) ||
+    str.match(/"videoId":"(\d{6,})"/);
+  return m ? m[1] : null;
+}
+
+async function fbFetch(url, ua, tag) {
+  try {
+    const r = await fetch(url, {
+      redirect: "follow",
+      headers: { "user-agent": ua, "accept-language": "es-MX,es;q=0.9,en;q=0.8", accept: "text/html,application/xhtml+xml" },
+    });
+    const html = await r.text();
+    fbDebug.push(`${tag}:${r.status}:${html.length}${/login/.test(r.url) ? ":login" : ""}`);
+    return { html, final: r.url };
+  } catch { fbDebug.push(`${tag}:err`); return { html: "", final: url }; }
+}
+
+async function facebook(link) {
+  fbDebug = [];
+  let id = fbVideoId(link);
+  let thumb = "";
+
+  // 1) La página directa, con varias identidades
+  for (const [ua, tag] of [[UA_FBBOT, "bot"], [UA_MOBILE, "mob"], [UA_DESKTOP, "desk"]]) {
+    const { html, final } = await fbFetch(link, ua, tag);
+    id = id || fbVideoId(final) || fbVideoId(html);
+    const og = html.match(/<meta property="og:image" content="([^"]+)"/);
+    if (og && !thumb) thumb = decode(og[1]);
+    const v = fbGrab(html);
+    if (v) return fbOut(v, thumb, id);
+  }
+
+  // 2) Página pública para insertar videos
+  const hrefs = [];
+  if (id) hrefs.push(`https://www.facebook.com/reel/${id}`, `https://www.facebook.com/watch/?v=${id}`);
+  hrefs.push(link);
+  for (const h of hrefs) {
+    const { html } = await fbFetch(`https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(h)}&show_text=false`, UA_DESKTOP, "plugin");
+    const v = fbGrab(html);
+    if (v) return fbOut(v, thumb, id);
+  }
+
+  throw new Error("Facebook no expuso el video (puede requerir sesión o ser privado). [" + (id ? "id:" + id + "," : "") + fbDebug.join(",") + "]");
+}
+
+function fbOut(url, thumb, id) {
+  return { source: "facebook", id: id || String(Date.now()), author: "", caption: "", items: [{ type: "video", url, thumb }] };
 }
 
 const decode = (s) => s.replace(/&amp;/g, "&");
