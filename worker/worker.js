@@ -208,15 +208,21 @@ function fbVideoId(str) {
   return m ? m[1] : null;
 }
 
+const fbDecode = (u) => { let x = u; for (let i = 0; i < 3; i++) { try { x = decodeURIComponent(x); } catch { break; } } return x; };
+
 async function fbFetch(url, ua, tag) {
   try {
+    // Primero sin seguir redirecciones: el destino (o el "next=" del login) trae el número del video
+    const h = await fetch(url, { redirect: "manual", headers: { "user-agent": ua } }).catch(() => null);
+    const loc = h && h.headers.get("location");
+    if (loc) fbDebug.push(`${tag}-loc:${fbVideoId(fbDecode(loc)) || "?"}`);
     const r = await fetch(url, {
       redirect: "follow",
       headers: { "user-agent": ua, "accept-language": "es-MX,es;q=0.9,en;q=0.8", accept: "text/html,application/xhtml+xml" },
     });
     const html = await r.text();
     fbDebug.push(`${tag}:${r.status}:${html.length}${/login/.test(r.url) ? ":login" : ""}`);
-    return { html, final: r.url };
+    return { html, final: fbDecode((loc || "") + " " + r.url) };
   } catch { fbDebug.push(`${tag}:err`); return { html: "", final: url }; }
 }
 
@@ -255,7 +261,7 @@ function fbOut(url, thumb, id) {
 const decode = (s) => s.replace(/&amp;/g, "&");
 
 // Proxy de descarga: solo CDN de Meta, para forzar "guardar" en el celular.
-const ALLOWED_HOSTS = /(^|\.)(cdninstagram\.com|fbcdn\.net)$/i;
+const ALLOWED_HOSTS = /(^|\.)(cdninstagram\.com|fbcdn\.net|fbsbx\.com)$/i;
 
 async function handleDl(req) {
   const p = new URL(req.url).searchParams;
