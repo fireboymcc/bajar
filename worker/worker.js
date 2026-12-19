@@ -14,9 +14,8 @@ export default {
 
 // Extrae los medios (video/imagen/carrusel) de un link de Instagram o Facebook.
 const IG_APP_ID = "936619743392459";
-// doc_id de la consulta pública de Instagram. Si deja de funcionar, cámbialo en
-// Netlify > Site settings > Environment variables > IG_DOC_ID sin tocar código.
-let DOC_ID = "8845758582119845"; // se puede cambiar con la variable IG_DOC_ID del Worker;
+// doc_id de Instagram: si deja de funcionar, agrega la variable IG_DOC_ID en Settings del Worker.
+let DOC_ID = "8845758582119845";
 const UA_MOBILE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 const UA_DESKTOP =
@@ -144,8 +143,6 @@ async function facebook(link) {
 
 const decode = (s) => s.replace(/&amp;/g, "&");
 
-
-
 // Proxy de descarga: solo CDN de Meta, para forzar "guardar" en el celular.
 const ALLOWED_HOSTS = /(^|\.)(cdninstagram\.com|fbcdn\.net)$/i;
 
@@ -174,5 +171,4 @@ async function handleDl(req) {
   if (r.headers.get("content-length")) headers["content-length"] = r.headers.get("content-length");
   return new Response(r.body, { headers });
 };
-
 
