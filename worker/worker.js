@@ -143,10 +143,18 @@ function parseV1(m, sc) {
 
 // Método principal: página embebida pública (trae carruseles completos, sin sesión).
 async function igEmbed(sc) {
-  const r = await fetch(`https://www.instagram.com/p/${sc}/embed/captioned/`, { headers: { "user-agent": UA_DESKTOP } });
-  lastDebug.push(`embed:${r.status}`);
-  if (!r.ok) return null;
-  const html = await r.text();
+  for (const ua of [UA_MOBILE, UA_DESKTOP]) {
+    const out = await igEmbedWith(sc, ua);
+    if (out) return out;
+  }
+  return null;
+}
+
+async function igEmbedWith(sc, ua) {
+  const r = await fetch(`https://www.instagram.com/p/${sc}/embed/captioned/`, { headers: { "user-agent": ua, "accept-language": "es-MX,es;q=0.9" } });
+  const html = r.ok ? await r.text() : "";
+  lastDebug.push(`embed:${r.status}:${html.length}:${html.includes("contextJSON") ? "ctx" : "-"}`);
+  if (!html) return null;
 
   // 1) JSON completo del post (contextJSON → gql_data.shortcode_media)
   const ctx = html.match(/"contextJSON":"((?:\\.|[^"\\])*)"/);
