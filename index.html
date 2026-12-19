@@ -24,6 +24,10 @@
   .row{display:flex;gap:8px}
   input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);color:var(--txt);border-radius:14px;padding:15px 14px;font-size:16px;outline:none}
   input:focus{border-color:var(--acc)}
+  .field{position:relative;flex:1;min-width:0;display:flex}
+  .field input{padding-right:44px}
+  #clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;padding:0;border-radius:50%;background:#2a2a33;color:var(--txt);font-size:18px;line-height:34px;display:none}
+  .field.has #clear{display:block}
   button{border:0;border-radius:14px;padding:15px 16px;font-size:16px;font-weight:600;cursor:pointer}
   .ghost{background:var(--card);color:var(--txt);border:1px solid var(--line)}
   .primary{background:var(--acc);color:#fff}
@@ -51,7 +55,10 @@
 
   <form id="f">
     <div class="row">
-      <input id="url" type="url" inputmode="url" placeholder="Pega el link aquí" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="field" id="field">
+        <input id="url" type="url" inputmode="url" placeholder="Pega el link aquí" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="button" id="clear" aria-label="Borrar link">✕</button>
+      </div>
       <button type="button" class="ghost" id="paste">Pegar</button>
     </div>
     <button class="primary" id="go">Obtener</button>
@@ -75,23 +82,41 @@ const status = (msg, err) => { $("#status").textContent = msg || ""; $("#status"
 const proxy = (u, name, inline) => `${API}/api/dl?u=${encodeURIComponent(u)}&name=${encodeURIComponent(name)}${inline ? "&inline=1" : ""}`;
 
 $("#paste").onclick = async () => {
-  try { $("#url").value = (await navigator.clipboard.readText()).trim(); fetchInfo(); }
+  try { $("#url").value = normalize(await navigator.clipboard.readText()); syncClear(); fetchInfo(); }
   catch { $("#url").focus(); status("Tu navegador no deja leer el portapapeles; pega manualmente."); }
 };
 $("#f").onsubmit = (e) => { e.preventDefault(); fetchInfo(); };
 
+// Botón para borrar el campo
+const syncClear = () => $("#field").classList.toggle("has", !!$("#url").value);
+$("#url").addEventListener("input", syncClear);
+$("#clear").onclick = () => { $("#url").value = ""; syncClear(); $("#out").innerHTML = ""; status(""); $("#url").focus(); };
+
+// Convierte links de Facebook ya resueltos (incluso los que traen el destino codificado) a /reel/número
+function normalize(u) {
+  let x = u.trim();
+  for (let i = 0; i < 3; i++) { try { const d = decodeURIComponent(x); if (d === x) break; x = d; } catch { break; } }
+  if (/facebook\.com|fb\.watch/i.test(x)) {
+    const m = x.match(/\/(?:reel|videos)\/(\d{6,})/) || x.match(/[?&]v=(\d{6,})/);
+    if (m) return `https://www.facebook.com/reel/${m[1]}`;
+  }
+  const first = u.match(/https?:\/\/\S+/);
+  return first ? first[0] : u.trim();
+}
+
 // Compartido desde otra app (Android share target) o ?url= en la dirección
 const qs = new URLSearchParams(location.search);
 const shared = qs.get("url") || qs.get("text") || "";
-if (shared) { $("#url").value = shared; history.replaceState(null, "", location.pathname); fetchInfo(); }
+if (shared) { $("#url").value = normalize(shared); syncClear(); history.replaceState(null, "", location.pathname); fetchInfo(); }
 
 let current = null;
 
 async function fetchInfo() {
   if (!API) askApi();
   if (!API) return status("Falta configurar la URL del Worker.", true);
-  const url = $("#url").value.trim();
+  const url = normalize($("#url").value);
   if (!url) return status("Pega un link primero.", true);
+  $("#url").value = url; syncClear();
   $("#go").disabled = true; $("#out").innerHTML = "";
   $("#go").innerHTML = '<span class="spin"></span>Buscando…'; status("");
   try {
@@ -99,7 +124,7 @@ async function fetchInfo() {
     const d = await r.json();
     if (!r.ok || d.error) {
       if (/facebook\.com\/share\/|fb\.watch/i.test(url))
-        throw new Error("Facebook no deja abrir links de \"compartir\" sin sesión. Abre el link en Safari, espera a que cargue y copia la dirección que queda (termina en /reel/número). Esa sí funciona.");
+        throw new Error("Facebook no deja abrir links de \"compartir\" sin sesión. Usa el Atajo "Bajar" desde Compartir, o abre el link en Safari y copia la dirección que queda (termina en /reel/número).");
       throw new Error((d.error || "Error").replace(/\s*\[.*\]$/, ""));
     }
     current = d; render(d);
